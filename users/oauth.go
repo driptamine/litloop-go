@@ -77,8 +77,12 @@ func (handler *Handler) OAuth(req *Request) any {
 	req.Tx(func(tx *gorm.DB) error {
 		err := tx.First(&user, "email = ?", email).Error
 		if err == gorm.ErrRecordNotFound {
+			if err := lockUsernames(tx); err != nil {
+				return err
+			}
 			created = true
-			user = models.User{Email: email, Username: strings.Split(email, "@")[0] + "_" + Token()[:6], Avatar: Str(profile["picture"]), Password: "!", IsVerified: true, IsActive: true}
+			username := availableUsername(tx, strings.Split(email, "@")[0]+"_"+Token()[:6])
+			user = models.User{Email: email, Username: username, Avatar: Str(profile["picture"]), Password: "!", IsVerified: true, IsActive: true}
 			Check(tx.Create(&user).Error)
 			chat := models.Chat{ChatType: "direct", Name: fmt.Sprintf("saved-%d", user.ID), IsSavedMessages: true}
 			Check(tx.Create(&chat).Error)

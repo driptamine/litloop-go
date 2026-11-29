@@ -1,11 +1,15 @@
 package users
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	. "litloop/backend/internal/httpapi"
 	"litloop/backend/internal/models"
+
+	"gorm.io/gorm"
 )
 
 // The username admin is the superuser flag with a fallback to the drip
@@ -17,7 +21,7 @@ func (handler *Handler) requireUsernameAdmin(req *Request) {
 	if req.User.IsSuperuser {
 		return
 	}
-	if strings.EqualFold(strings.TrimSpace(req.User.Username), "drip") {
+	if req.User.Username == "drip" {
 		return
 	}
 	Fail(403, "Forbidden")
@@ -31,10 +35,40 @@ func validReservedUsername(raw string) (string, bool) {
 	return username, true
 }
 
-func (handler *Handler) usernameReserved(username string) bool {
+// Account creation, username changes and reservations share the same lock
+// because their unique indexes cover two different tables.
+func lockUsernames(tx *gorm.DB) error {
+	if tx.Dialector.Name() == "postgres" {
+		return tx.Exec("SELECT pg_advisory_xact_lock(hashtext('litloop.usernames'))").Error
+	}
+	return nil
+}
+
+func usernameTaken(tx *gorm.DB, username string, exceptUserID int64) bool {
 	var count int64
-	Check(handler.DB.Model(&models.ReservedUsername{}).Where("username = ?", username).Count(&count).Error)
+	Check(tx.Model(&models.User{}).Where("username = ? AND id <> ?", username, exceptUserID).Count(&count).Error)
 	return count > 0
+}
+
+func usernameReserved(tx *gorm.DB, username string, exceptUserID int64) bool {
+	var count int64
+	Check(tx.Model(&models.ReservedUsername{}).
+		Where("username = ? AND (assigned_to_id IS NULL OR assigned_to_id <> ?)", username, exceptUserID).
+		Count(&count).Error)
+	return count > 0
+}
+
+func availableUsername(tx *gorm.DB, requested string) string {
+	username := requested
+	for usernameTaken(tx, username, 0) || usernameReserved(tx, username, 0) {
+		const suffixLength = 8
+		for len(requested) > 255-1-suffixLength {
+			_, size := utf8.DecodeLastRuneInString(requested)
+			requested = requested[:len(requested)-size]
+		}
+		username = requested + "_" + Token()[:suffixLength]
+	}
+	return username
 }
 
 func (handler *Handler) reservedUsernameJSON(entry models.ReservedUsername) map[string]any {
@@ -54,21 +88,6 @@ func (handler *Handler) reservedUsernameJSON(entry models.ReservedUsername) map[
 	return out
 }
 
-func (handler *Handler) reservedUsernameTaken(username string, exceptUserID int64) bool {
-	var count int64
-	Check(handler.DB.Model(&models.User{}).Where("username = ? AND id <> ?", username, exceptUserID).Count(&count).Error)
-	if count > 0 {
-		return true
-	}
-	var reserved models.ReservedUsername
-	if handler.DB.Where("username = ?", username).First(&reserved).Error == nil {
-		if reserved.AssignedToID == nil || *reserved.AssignedToID != exceptUserID {
-			return true
-		}
-	}
-	return false
-}
-
 // ReservedUsernames lists every reserved username with its assignee.
 func (handler *Handler) ReservedUsernames(req *Request) any {
 	handler.requireUsernameAdmin(req)
@@ -80,8 +99,8 @@ func (handler *Handler) ReservedUsernames(req *Request) any {
 	return map[string]any{"usernames": out}
 }
 
-// ReserveUsernames reserves handles and attaches them to one existing user.
-// Body: {usernames: "neo, trinity" | [...], assign_to: "bob"}.
+// ReserveUsernames holds handles and optionally assigns them to an existing user.
+// An existing unassigned reservation can be assigned by submitting its name again.
 func (handler *Handler) ReserveUsernames(req *Request) any {
 	handler.requireUsernameAdmin(req)
 	body := req.Body()
@@ -97,43 +116,73 @@ func (handler *Handler) ReserveUsernames(req *Request) any {
 		Fail(400, "usernames is required")
 	}
 	assignee := strings.TrimSpace(Str(body["assign_to"]))
-	if assignee == "" {
-		Fail(400, "assign_to is required")
-	}
-	var target models.User
-	if handler.DB.Where("username = ?", assignee).First(&target).Error != nil {
-		Fail(404, fmt.Sprintf("User %s not found", assignee))
-	}
-	reserved := []any{}
+	saved := []models.ReservedUsername{}
 	skipped := []any{}
-	seen := map[string]bool{}
-	for _, name := range raw {
-		username, ok := validReservedUsername(name)
-		if !ok {
-			continue
+	skip := func(username, reason string) {
+		skipped = append(skipped, map[string]any{"username": username, "reason": reason})
+	}
+	req.Tx(func(tx *gorm.DB) error {
+		if err := lockUsernames(tx); err != nil {
+			return err
 		}
-		if seen[username] {
-			skipped = append(skipped, map[string]any{"username": username, "reason": "duplicate"})
-			continue
+		var targetID *int64
+		if assignee != "" {
+			var target models.User
+			err := tx.Where("username = ?", assignee).First(&target).Error
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				Fail(404, fmt.Sprintf("User %s not found", assignee))
+			}
+			if err != nil {
+				return err
+			}
+			targetID = Ptr(target.ID)
 		}
-		seen[username] = true
-		var taken int64
-		Check(handler.DB.Model(&models.User{}).Where("username = ?", username).Count(&taken).Error)
-		if taken > 0 && target.Username != username {
-			skipped = append(skipped, map[string]any{"username": username, "reason": "taken"})
-			continue
+		seen := map[string]bool{}
+		for _, name := range raw {
+			username, ok := validReservedUsername(name)
+			if !ok {
+				skip(strings.TrimSpace(name), "invalid username")
+				continue
+			}
+			if seen[username] {
+				skip(username, "duplicate")
+				continue
+			}
+			seen[username] = true
+			if usernameTaken(tx, username, 0) {
+				reason := "taken"
+				if username == assignee {
+					reason = "already owned by assignee"
+				}
+				skip(username, reason)
+				continue
+			}
+
+			entry := models.ReservedUsername{Username: username, AssignedToID: targetID, ReservedByID: Ptr(req.User.ID)}
+			var existing models.ReservedUsername
+			switch err := tx.Where("username = ?", username).First(&existing).Error; {
+			case errors.Is(err, gorm.ErrRecordNotFound):
+				if err := tx.Create(&entry).Error; err != nil {
+					return err
+				}
+			case err != nil:
+				return err
+			case existing.AssignedToID != nil || targetID == nil:
+				skip(username, "already reserved")
+				continue
+			default:
+				if err := tx.Model(&existing).Update("assigned_to_id", targetID).Error; err != nil {
+					return err
+				}
+				existing.AssignedToID = targetID
+				entry = existing
+			}
+			saved = append(saved, entry)
 		}
-		if taken > 0 {
-			skipped = append(skipped, map[string]any{"username": username, "reason": "already owned by assignee"})
-			continue
-		}
-		var existing models.ReservedUsername
-		if handler.DB.Where("username = ?", username).First(&existing).Error == nil {
-			skipped = append(skipped, map[string]any{"username": username, "reason": "already reserved"})
-			continue
-		}
-		entry := models.ReservedUsername{Username: username, AssignedToID: Ptr(target.ID), ReservedByID: Ptr(req.User.ID)}
-		Check(handler.DB.Create(&entry).Error)
+		return nil
+	})
+	reserved := make([]any, 0, len(saved))
+	for _, entry := range saved {
 		reserved = append(reserved, handler.reservedUsernameJSON(entry))
 	}
 	return map[string]any{"reserved": reserved, "skipped": skipped}
@@ -146,10 +195,15 @@ func (handler *Handler) ReleaseUsername(req *Request) any {
 	if username == "" {
 		Fail(400, "username is required")
 	}
-	deleted := handler.DB.Where("username = ?", username).Delete(&models.ReservedUsername{})
-	Check(deleted.Error)
-	if deleted.RowsAffected == 0 {
-		Fail(404, "Not reserved")
-	}
+	req.Tx(func(tx *gorm.DB) error {
+		if err := lockUsernames(tx); err != nil {
+			return err
+		}
+		deleted := tx.Where("username = ?", username).Delete(&models.ReservedUsername{})
+		if deleted.Error == nil && deleted.RowsAffected == 0 {
+			Fail(404, "Not reserved")
+		}
+		return deleted.Error
+	})
 	return map[string]any{"status": "released"}
 }

@@ -28,17 +28,16 @@ func (handler *Handler) Signup(req *Request) any {
 	if len(username) > 255 {
 		Fail(400, "Username too long")
 	}
-	var count int64
-	Check(handler.DB.Model(&models.User{}).Where("username = ?", username).Count(&count).Error)
-	if count > 0 || handler.usernameReserved(username) {
-		username += "_" + Token()[:8]
-	}
 	avatar := Str(body["avatar"])
 	if avatar != "" && handler.Config.UsesR2ForMedia() {
 		Fail(400, "Upload the avatar after creating an account")
 	}
 	user := models.User{Email: email, Username: username, Password: password, Avatar: avatar, IsActive: true}
 	req.Tx(func(tx *gorm.DB) error {
+		if err := lockUsernames(tx); err != nil {
+			return err
+		}
+		user.Username = availableUsername(tx, username)
 		if err := tx.Create(&user).Error; err != nil {
 			return err
 		}
@@ -134,14 +133,6 @@ func (handler *Handler) UpdateProfile(req *Request) any {
 		if len(username) > 255 {
 			Fail(400, "Username too long")
 		}
-		var count int64
-		Check(handler.DB.Model(&models.User{}).Where("username = ? AND id <> ?", username, req.User.ID).Count(&count).Error)
-		if count > 0 {
-			Fail(409, "Username is taken")
-		}
-		if handler.reservedUsernameTaken(username, req.User.ID) {
-			Fail(409, "Username is reserved")
-		}
 		updates["username"] = username
 	}
 	if value, ok := body["email"]; ok {
@@ -159,10 +150,27 @@ func (handler *Handler) UpdateProfile(req *Request) any {
 	if len(updates) == 0 {
 		Fail(400, "Nothing to update")
 	}
-	Check(handler.DB.Model(&models.User{ID: req.User.ID}).Updates(updates).Error)
-	if name, ok := updates["username"]; ok {
-		Check(handler.DB.Where("username = ? AND assigned_to_id = ?", Str(name), req.User.ID).Delete(&models.ReservedUsername{}).Error)
-	}
+	req.Tx(func(tx *gorm.DB) error {
+		username, changingUsername := updates["username"].(string)
+		if changingUsername {
+			if err := lockUsernames(tx); err != nil {
+				return err
+			}
+			if usernameTaken(tx, username, req.User.ID) {
+				Fail(409, "Username is taken")
+			}
+			if usernameReserved(tx, username, req.User.ID) {
+				Fail(409, "Username is reserved")
+			}
+		}
+		if err := tx.Model(&models.User{ID: req.User.ID}).Updates(updates).Error; err != nil {
+			return err
+		}
+		if changingUsername {
+			return tx.Where("username = ? AND assigned_to_id = ?", username, req.User.ID).Delete(&models.ReservedUsername{}).Error
+		}
+		return nil
+	})
 	return PublicUser(Get[models.User](handler.DB, req.User.ID))
 }
 
