@@ -4,6 +4,7 @@ import (
 	"litloop/backend/internal/engagement"
 	. "litloop/backend/internal/httpapi"
 	"litloop/backend/internal/models"
+	memeModel "litloop/backend/memes/model"
 	"strconv"
 	"strings"
 
@@ -61,7 +62,7 @@ func (handler *Handler) PostWrite(req *Request) any {
 	return out
 }
 func (handler *Handler) Posts(req *Request) any {
-	db := handler.DB.Model(&models.Post{})
+	db := handler.DB.Model(&models.Post{}).Where("friendly_id IS NULL OR friendly_id NOT LIKE ?", memeModel.PostPrefix+"%")
 	if req.Param("username") != "" {
 		var user models.User
 		Check(handler.DB.First(&user, "username = ?", req.Param("username")).Error)

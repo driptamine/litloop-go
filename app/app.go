@@ -125,6 +125,7 @@ func New(db *gorm.DB, appConfig config.Config) *httpapi.Server {
 	server.MediaURL = mediaHandler.MediaURL
 	server.Member = chatsHandler.Member
 	server.Memes = memesHandler.Memes
+	server.MemePost = memesHandler.MemePost
 	server.MessageJSON = chatsHandler.MessageJSON
 	server.MovieAdd = moviesHandler.MovieAdd
 	server.MovieFeed = moviesHandler.MovieFeed

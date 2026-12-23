@@ -3,6 +3,9 @@ package posts
 import (
 	. "litloop/backend/internal/httpapi"
 	"litloop/backend/internal/models"
+	memeModel "litloop/backend/memes/model"
+	"strconv"
+	"strings"
 )
 
 func (handler *Handler) PostJSON(post models.Post, user *models.User) map[string]any {
@@ -26,6 +29,16 @@ func (handler *Handler) PostJSON(post models.Post, user *models.User) map[string
 	}
 	photos := All[models.Photo](handler.DB.Where("id IN (?)", handler.DB.Model(&models.PostPhoto{}).Select("photo_id").Where("post_id = ?", post.ID).Order("\"order\"")))
 	postJSON["photos"] = handler.MediaList(photos)
+	if key, imported := strings.CutPrefix(post.FriendlyID, memeModel.PostPrefix); imported {
+		if id, err := strconv.ParseInt(key, 10, 64); err == nil {
+			var meme models.Meme
+			if handler.DB.First(&meme, id).Error == nil {
+				postJSON["title"] = meme.Title
+				postJSON["photos"] = []any{map[string]any{"url": meme.URL, "title": meme.Title}}
+				postJSON["reddit"] = map[string]any{"author": meme.Author, "subreddit": meme.Subreddit}
+			}
+		}
+	}
 	videos := All[models.Video](handler.DB.Where("id IN (?)", handler.DB.Model(&models.PostVideo{}).Select("video_id").Where("post_id = ?", post.ID).Order("\"order\"")))
 	postJSON["videos"] = handler.MediaList(videos)
 	tracks := All[models.Track](handler.DB.Where("id IN (?)", handler.DB.Model(&models.PostTrack{}).Select("track_id").Where("post_id = ?", post.ID)))

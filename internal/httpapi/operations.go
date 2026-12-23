@@ -79,6 +79,7 @@ type Operations struct {
 	MediaURL              func(r, g, a string) string
 	Member                func(chat, user int64) bool
 	Memes                 func(q *Request) any
+	MemePost              func(q *Request) any
 	MessageJSON           func(m models.Message) map[string]any
 	MovieAdd              func(q *Request) any
 	MovieFeed             func(q *Request) any

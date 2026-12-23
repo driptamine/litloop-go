@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const PostPrefix = "reddit-meme-"
+
 type Meme struct {
 	ID        int64     `json:"id" gorm:"column:id;primaryKey;autoIncrement"`
 	MemeID    string    `json:"meme_id" gorm:"column:meme_id;uniqueIndex;size:500"`
