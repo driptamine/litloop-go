@@ -109,24 +109,44 @@ func (handler *Handler) Posts(req *Request) any {
 	return result
 }
 func (handler *Handler) PostLike(req *Request) any {
+	return handler.togglePostReaction(req, false)
+}
+
+func (handler *Handler) PostDislike(req *Request) any {
+	return handler.togglePostReaction(req, true)
+}
+
+func (handler *Handler) togglePostReaction(req *Request, dislike bool) any {
 	id := req.ID("id")
-	var liked bool
-	var count int64
+	var liked, disliked bool
+	var likes, dislikes int64
 	req.Tx(func(tx *gorm.DB) error {
 		var post models.Post
 		Check(tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&post, id).Error)
-		var like models.PostLike
-		err := tx.First(&like, "post_id = ? AND user_id = ?", id, req.User.ID).Error
-		if err == gorm.ErrRecordNotFound {
-			Check(tx.Create(&models.PostLike{PostID: id, UserID: req.User.ID}).Error)
-			liked = true
-		} else {
-			Check(err)
-			Check(tx.Delete(&like).Error)
+		userID := req.User.ID
+		ownedReaction := func(model any) *gorm.DB {
+			return tx.Model(model).Where("post_id = ? AND user_id = ?", id, userID)
 		}
-		Check(tx.Model(&models.PostLike{}).Where("post_id = ?", id).Count(&count).Error)
-		Check(tx.Model(&post).Update("likes_count", count).Error)
-		return engagement.EnqueueReaction(tx, handler.Config, "post", id, req.User.ID, liked)
+		var hadLike, hadDislike int64
+		Check(ownedReaction(&models.PostLike{}).Count(&hadLike).Error)
+		Check(ownedReaction(&models.PostDislike{}).Count(&hadDislike).Error)
+		liked = !dislike && hadLike == 0
+		disliked = dislike && hadDislike == 0
+		Check(ownedReaction(&models.PostLike{}).Delete(&models.PostLike{}).Error)
+		Check(ownedReaction(&models.PostDislike{}).Delete(&models.PostDislike{}).Error)
+		if liked {
+			Check(tx.Create(&models.PostLike{PostID: id, UserID: userID}).Error)
+		}
+		if disliked {
+			Check(tx.Create(&models.PostDislike{PostID: id, UserID: userID}).Error)
+		}
+		Check(tx.Model(&models.PostLike{}).Where("post_id = ?", id).Count(&likes).Error)
+		Check(tx.Model(&models.PostDislike{}).Where("post_id = ?", id).Count(&dislikes).Error)
+		Check(tx.Model(&post).Updates(map[string]any{"likes_count": likes, "dislikes_count": dislikes}).Error)
+		if !dislike || hadLike != 0 {
+			return engagement.EnqueueReaction(tx, handler.Config, "post", id, userID, liked)
+		}
+		return nil
 	})
-	return map[string]any{"liked": liked, "likes_count": count}
+	return map[string]any{"liked": liked, "disliked": disliked, "likes_count": likes, "dislikes_count": dislikes}
 }

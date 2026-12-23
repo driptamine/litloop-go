@@ -102,6 +102,7 @@ type Operations struct {
 	PostFiles             func(q *Request, tx *gorm.DB, p models.Post, b map[string]any)
 	PostJSON              func(p models.Post, u *models.User) map[string]any
 	PostLike              func(q *Request) any
+	PostDislike           func(q *Request) any
 	PostWrite             func(q *Request) any
 	Posts                 func(q *Request) any
 	PrivateWatchlist      func(q *Request, u models.User) any

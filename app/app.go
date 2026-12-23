@@ -151,6 +151,7 @@ func New(db *gorm.DB, appConfig config.Config) *httpapi.Server {
 	server.PostFiles = postsHandler.PostFiles
 	server.PostJSON = postsHandler.PostJSON
 	server.PostLike = postsHandler.PostLike
+	server.PostDislike = postsHandler.PostDislike
 	server.PostWrite = postsHandler.PostWrite
 	server.Posts = postsHandler.Posts
 	server.PrivateWatchlist = usersHandler.PrivateWatchlist

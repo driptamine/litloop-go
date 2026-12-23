@@ -31,6 +31,7 @@ func Register(server *Server) {
 	})
 	server.Route("PUT,PATCH,DELETE", "/posts/{id:[0-9]+}", true, server.PostWrite)
 	server.Route("POST", "/posts/{id:[0-9]+}/like", true, server.PostLike)
+	server.Route("POST", "/posts/{id:[0-9]+}/dislike", true, server.PostDislike)
 	server.Route("POST", "/posts/impressions/batch", true, server.Impressions)
 	server.Route("GET", "/posts/{id:[0-9]+}/comments", false, server.Comments)
 	server.Route("POST", "/posts/{id:[0-9]+}/comments/create", true, server.CommentCreate)

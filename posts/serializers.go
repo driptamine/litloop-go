@@ -9,6 +9,7 @@ func (handler *Handler) PostJSON(post models.Post, user *models.User) map[string
 	postJSON := Object(post)
 	postJSON["author"] = nil
 	postJSON["is_liked"] = false
+	postJSON["is_disliked"] = false
 	postJSON["total_likes"] = post.LikesCount
 	if post.AuthorID != nil {
 		var author models.User
@@ -20,6 +21,8 @@ func (handler *Handler) PostJSON(post models.Post, user *models.User) map[string
 		var count int64
 		Check(handler.DB.Model(&models.PostLike{}).Where("post_id = ? AND user_id = ?", post.ID, user.ID).Count(&count).Error)
 		postJSON["is_liked"] = count > 0
+		Check(handler.DB.Model(&models.PostDislike{}).Where("post_id = ? AND user_id = ?", post.ID, user.ID).Count(&count).Error)
+		postJSON["is_disliked"] = count > 0
 	}
 	photos := All[models.Photo](handler.DB.Where("id IN (?)", handler.DB.Model(&models.PostPhoto{}).Select("photo_id").Where("post_id = ?", post.ID).Order("\"order\"")))
 	postJSON["photos"] = handler.MediaList(photos)
