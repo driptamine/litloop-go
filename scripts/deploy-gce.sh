@@ -17,6 +17,21 @@ if ! sudo test -f "$ENV_FILE"; then
   exit 1
 fi
 
+# The CI workflow passes the key over SSH stdin, outside command arguments.
+if [[ "${GCP_TMDB_FROM_STDIN:-false}" == "true" ]]; then
+  IFS= read -r tmdb_key
+  if [[ -n "$tmdb_key" ]]; then
+    if [[ ! "$tmdb_key" =~ ^[[:xdigit:]]{32}$ ]]; then
+      echo "Invalid TMDB API key format" >&2
+      exit 1
+    fi
+    tmdb_env_tmp="$(sudo mktemp /etc/litloop/tmdb.env.XXXXXX)"
+    printf 'TMDB_API_KEY=%s\n' "$tmdb_key" | sudo tee "$tmdb_env_tmp" >/dev/null
+    sudo mv -f "$tmdb_env_tmp" /etc/litloop/tmdb.env
+    unset tmdb_key
+  fi
+fi
+
 if ! command -v ffmpeg >/dev/null 2>&1; then
   echo "WARNING: ffmpeg is not installed; media processing will not work." >&2
 fi

@@ -154,17 +154,20 @@ jobs:
             "${SSH_FLAGS[@]}"
 
       - name: Deploy on the VM
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
           SSH_FLAGS=()
           if [[ "$USE_IAP" == "true" ]]; then
             SSH_FLAGS+=(--tunnel-through-iap)
           fi
 
-          gcloud compute ssh "$INSTANCE" \
+          printf '%s\n' "$TMDB_API_KEY" | gcloud compute ssh "$INSTANCE" \
             --zone "$ZONE" \
             --quiet \
             "${SSH_FLAGS[@]}" \
+            --ssh-flag="-T" \
             --command "
-              GCP_RUN_MIGRATIONS='$RUN_MIGRATIONS' \
+              GCP_TMDB_FROM_STDIN=true GCP_RUN_MIGRATIONS='$RUN_MIGRATIONS' \
               bash '$APP_DIR/deploy-gce.sh' '$APP_DIR/$ARCHIVE'
             "

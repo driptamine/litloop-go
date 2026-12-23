@@ -11,6 +11,7 @@ Environment=CORS_ADDITIONAL_ORIGINS=https://litloop.netlify.app,https://litloop.
 Environment=GOOGLE_OAUTH_ADDITIONAL_REDIRECT_URIS=https://litloop.org/auth/google/callback,https://litloop.layero.app/auth/google/callback
 Environment=REQUIRE_R2_MEDIA=true
 EnvironmentFile=/etc/litloop/litloop.env
+EnvironmentFile=-/etc/litloop/tmdb.env
 WorkingDirectory=/var/lib/litloop
 StateDirectory=litloop
 ExecStart=/usr/local/bin/litloop-go-server
