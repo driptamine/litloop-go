@@ -143,3 +143,12 @@ type ChatTab struct {
 }
 
 func (ChatTab) TableName() string { return "chats_chattab" }
+
+type CallPushDevice struct {
+	Token     string `gorm:"primaryKey"`
+	UserID    int64  `gorm:"not null;index"`
+	UpdatedAt time.Time
+	User      *users.User `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+}
+
+func (CallPushDevice) TableName() string { return "chats_call_push_device" }

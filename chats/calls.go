@@ -16,9 +16,9 @@ const ringDuration = 45 * time.Second
 
 func incomingCallEvent(call models.Call, caller string) map[string]any {
 	return map[string]any{
-		"type":	"incoming_call", "chat_id": call.ChatID, "call_id": call.ID,
-		"caller_id":	call.CallerID, "caller_name": caller,
-		"call_type":	call.CallType, "expires_at": call.StartedAt.Add(ringDuration),
+		"type": "incoming_call", "chat_id": call.ChatID, "call_id": call.ID,
+		"caller_id": call.CallerID, "caller_name": caller,
+		"call_type": call.CallType, "expires_at": call.StartedAt.Add(ringDuration),
 	}
 }
 
@@ -111,6 +111,7 @@ func (handler *Handler) startCall(req *Request, body map[string]any) {
 	body["call_id"] = call.ID
 	body["expires_at"] = event["expires_at"]
 	handler.notifyCallMembers(call, req.User.ID, event)
+	handler.notifyAndroidCall(call, true)
 }
 
 func (handler *Handler) VoIP(req *Request, body map[string]any) bool {
@@ -159,8 +160,8 @@ func (handler *Handler) VoIP(req *Request, body map[string]any) bool {
 		signalID := rand.Text()
 		body["signal_id"] = signalID
 		event := map[string]any{
-			"type":	typ, "chat_id": call.ChatID, "call_id": call.ID,
-			"from_user_id":	actor, "signal_id": signalID, "signal_data": signal,
+			"type": typ, "chat_id": call.ChatID, "call_id": call.ID,
+			"from_user_id": actor, "signal_id": signalID, "signal_data": signal,
 		}
 		Check(handler.Hub.SaveCallSignal(call.ID, target, event))
 		handler.Hub.Broadcast(fmt.Sprint("user:", target), event)
@@ -197,6 +198,9 @@ func (handler *Handler) VoIP(req *Request, body map[string]any) bool {
 		return false
 	}
 
+	if call.Status == "initiated" {
+		handler.notifyAndroidCall(call, false)
+	}
 	event := map[string]any{"chat_id": call.ChatID, "call_id": call.ID, "from_user_id": actor}
 	if typ == "voip_call_accept" {
 		event["type"] = "call_accepted"

@@ -1,14 +1,17 @@
 package users
 
 import (
+	"errors"
 	"fmt"
 	. "litloop/backend/internal/httpapi"
 	"litloop/backend/internal/models"
+	"net"
 	"net/url"
 	"os"
 	"slices"
 	"strings"
 
+	"google.golang.org/api/idtoken"
 	"gorm.io/gorm"
 )
 
@@ -63,8 +66,17 @@ func (handler *Handler) OAuth(req *Request) any {
 		if idToken == "" {
 			Fail(400, "code or id_token is required")
 		}
-		profile = handler.FetchJSON(req, "GET", "https://oauth2.googleapis.com/tokeninfo?id_token="+url.QueryEscape(idToken), nil, nil).(map[string]any)
-		if Str(profile["aud"]) != handler.Config.GoogleClientID || (Str(profile["email_verified"]) != "true") {
+		payload, err := idtoken.Validate(req.R.Context(), idToken, handler.Config.GoogleClientID)
+		if err != nil {
+			var networkError net.Error
+			if errors.As(err, &networkError) {
+				Fail(502, "Google signing keys are temporarily unavailable")
+			}
+			Fail(401, "Google token is invalid")
+		}
+		profile = payload.Claims
+		if (payload.Issuer != "https://accounts.google.com" && payload.Issuer != "accounts.google.com") ||
+			payload.Subject == "" || Str(profile["email_verified"]) != "true" {
 			Fail(401, "Google token is invalid")
 		}
 	}
@@ -78,6 +90,9 @@ func (handler *Handler) OAuth(req *Request) any {
 		err := tx.First(&user, "email = ?", email).Error
 		if err == gorm.ErrRecordNotFound {
 			if err := lockUsernames(tx); err != nil {
+				return err
+			}
+			if err := tx.First(&user, "email = ?", email).Error; err != gorm.ErrRecordNotFound {
 				return err
 			}
 			created = true

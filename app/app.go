@@ -76,6 +76,7 @@ func New(db *gorm.DB, appConfig config.Config) *httpapi.Server {
 	server.ChatAction = chatsHandler.ChatAction
 	server.ChatJSON = chatsHandler.ChatJSON
 	server.ChatList = chatsHandler.ChatList
+	server.CallPushDevice = chatsHandler.CallPushDevice
 	server.ChatTabs = chatsHandler.ChatTabs
 	server.ChatTabsWrite = chatsHandler.ChatTabsWrite
 	server.Presence = chatsHandler.Presence

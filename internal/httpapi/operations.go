@@ -32,6 +32,7 @@ type Operations struct {
 	ChatJSON              func(c models.Chat, user int64, detail bool) map[string]any
 	ChatList              func(q *Request) any
 	ChatTabs              func(q *Request) any
+	CallPushDevice func(q *Request) any
 	ChatTabsWrite         func(q *Request) any
 	Presence              func(q *Request) any
 	CallCommand           func(q *Request) any

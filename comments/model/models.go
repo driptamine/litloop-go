@@ -2,11 +2,13 @@
 package model
 
 import (
+	"litloop/backend/internal/types"
 	users "litloop/backend/users/model"
 	"time"
 )
 
 type Comment struct {
+	MediaIDs      types.JSON  `json:"-" gorm:"column:media_ids;type:json"`
 	ID            int64       `json:"id" gorm:"column:id;primaryKey;autoIncrement"`
 	AddDate       time.Time   `json:"add_date" gorm:"column:add_date;autoCreateTime"`
 	FriendlyToken string      `json:"friendly_token" gorm:"column:friendly_token;index;size:27"`

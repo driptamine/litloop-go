@@ -62,8 +62,16 @@ func (handler *Handler) Comments(req *Request) any {
 func (handler *Handler) CommentCreate(req *Request) any {
 	body := req.Body()
 	text := strings.TrimSpace(Clean(Str(body["text"])))
-	if text == "" || len([]rune(text)) > 10000 {
-		Fail(400, "text must contain 1–10000 characters")
+	media := commentMedia{
+		Photos: IDs(body["photo_ids"]),
+		Videos: IDs(body["video_ids"]),
+		Tracks: IDs(body["track_ids"]),
+	}
+	if len([]rune(text)) > 10000 || (text == "" && media.empty()) {
+		Fail(400, "Include text or media. Text can contain up to 10000 characters.")
+	}
+	if len(media.Photos)+len(media.Videos)+len(media.Tracks) > 20 {
+		Fail(400, "A comment can contain up to 20 attachments")
 	}
 	uuid := Token()[:32]
 	uuid = uuid[:8] + "-" + uuid[8:12] + "-4" + uuid[13:16] + "-a" + uuid[17:20] + "-" + uuid[20:]
@@ -98,6 +106,10 @@ func (handler *Handler) CommentCreate(req *Request) any {
 			if count == 0 {
 				Fail(400, "Parent comment belongs to another resource")
 			}
+		}
+		if !media.empty() {
+			media.attach(tx, req.User.ID)
+			comment.MediaIDs = models.AsJSON(media)
 		}
 		Check(tx.Create(&comment).Error)
 		Check(tree.Rebuild(tx, "comments_comment"))
