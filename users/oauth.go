@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strings"
 
-	"google.golang.org/api/idtoken"
 	"gorm.io/gorm"
 )
 
@@ -66,7 +65,7 @@ func (handler *Handler) OAuth(req *Request) any {
 		if idToken == "" {
 			Fail(400, "code or id_token is required")
 		}
-		payload, err := idtoken.Validate(req.R.Context(), idToken, handler.Config.GoogleClientID)
+		payload, err := handler.googleTokenValidator.Validate(req.R.Context(), idToken, handler.Config.GoogleClientID)
 		if err != nil {
 			var networkError net.Error
 			if errors.As(err, &networkError) {

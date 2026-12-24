@@ -2,6 +2,8 @@ package app
 
 import (
 	"bytes"
+	"crypto/rand"
+	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -9,7 +11,10 @@ import (
 	"fmt"
 	"io"
 	"litloop/backend/internal/models"
+	"math/big"
 	"mime/multipart"
+
+	"github.com/golang-jwt/jwt/v5"
 	"net/http"
 	"strings"
 	"testing"
@@ -25,14 +30,39 @@ func response(value any) *http.Response {
 	encoded, _ := json.Marshal(value)
 	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(encoded))}
 }
+func testGoogleToken(t *testing.T, email string) (string, map[string]any) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+		"iss": "https://accounts.google.com", "sub": "google-test-account", "aud": "client-id",
+		"email": email, "email_verified": true, "exp": time.Now().Add(time.Hour).Unix(),
+	})
+	token.Header["kid"] = "test-google-signing-key"
+	signed, err := token.SignedString(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signed, map[string]any{"keys": []any{map[string]string{
+		"alg": "RS256", "kty": "RSA", "kid": "test-google-signing-key",
+		"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+		"e": base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes()),
+	}}}
+}
+
 func TestExternalAdapters(tester *testing.T) {
 	fixture := setup(tester)
 	fixture.s.Config.GoogleClientID = "client-id"
 	fixture.s.Config.GeminiKey = "fake-key"
+	signedToken, keys := testGoogleToken(tester, "oauth@example.com")
 	fixture.s.Client.Transport = roundTripFunc(func(httpReq *http.Request) (*http.Response, error) {
 		switch httpReq.URL.Host {
-		case "oauth2.googleapis.com":
-			return response(map[string]any{"aud": "client-id", "email_verified": "true", "email": "oauth@example.com", "picture": "https://example.com/avatar.png"}), nil
+		case "www.googleapis.com":
+			if httpReq.URL.Path == "/oauth2/v3/certs" {
+				return response(keys), nil
+			}
 		case "suggestqueries.google.com":
 			return response([]any{"go", []string{"golang", "gorm"}}), nil
 		case "generativelanguage.googleapis.com":
@@ -43,7 +73,7 @@ func TestExternalAdapters(tester *testing.T) {
 		}
 		return nil, fmt.Errorf("unexpected external request %s", httpReq.URL)
 	})
-	OAuth := fixture.req("POST", "/auth/google/token", "", map[string]any{"id_token": "verified-by-google"}, 200)
+	OAuth := fixture.req("POST", "/auth/google/token", "", map[string]any{"id_token": signedToken}, 200)
 	if OAuth["created"] != true {
 		tester.Fatal(OAuth)
 	}
@@ -78,16 +108,17 @@ func TestGoogleCodeExchangeRedirectURIs(tester *testing.T) {
 	fixture.s.Config.GoogleClientID = "client-id"
 	fixture.s.Config.GoogleAdditionalRedirectURIs = []string{layero}
 	var redirects []string
+	signedToken, keys := testGoogleToken(tester, "oauth-layero@example.test")
 	fixture.s.Client.Transport = roundTripFunc(func(httpReq *http.Request) (*http.Response, error) {
 		if httpReq.URL.Host == "oauth2.googleapis.com" && httpReq.URL.Path == "/token" {
 			if err := httpReq.ParseForm(); err != nil {
 				return nil, err
 			}
 			redirects = append(redirects, httpReq.Form.Get("redirect_uri"))
-			return response(map[string]any{"id_token": "test-id-token"}), nil
+			return response(map[string]any{"id_token": signedToken}), nil
 		}
-		if httpReq.URL.Host == "oauth2.googleapis.com" && httpReq.URL.Path == "/tokeninfo" {
-			return response(map[string]any{"aud": "client-id", "email_verified": true, "email": "oauth-layero@example.test"}), nil
+		if httpReq.URL.Host == "www.googleapis.com" && httpReq.URL.Path == "/oauth2/v3/certs" {
+			return response(keys), nil
 		}
 		return nil, fmt.Errorf("unexpected Google endpoint %s", httpReq.URL.Path)
 	})
