@@ -10,6 +10,12 @@ func Register(server *Server) {
 	server.Route("POST", "/users/callback", false, server.Signin)
 	server.Route("POST", "/users/token", false, server.OAuth)
 	server.Route("POST", "/users/token-exchange", false, server.OAuth)
+	server.Route("GET", "/users/google/config", false, func(req *Request) any {
+		if server.Config.GoogleClientID == "" {
+			Fail(503, "Google OAuth is not configured")
+		}
+		return map[string]string{"client_id": server.Config.GoogleClientID}
+	})
 	server.Route("GET", "/users/me", true, func(req *Request) any { return req.User })
 	server.Route("PUT", "/users/me", true, server.UpdateProfile)
 	server.Route("GET", "/admin/usernames", true, server.ReservedUsernames)
