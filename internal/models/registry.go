@@ -18,6 +18,7 @@ import (
 	photos "litloop/backend/photos/model"
 	playlists "litloop/backend/playlists/model"
 	posts "litloop/backend/posts/model"
+	projects "litloop/backend/projects/model"
 	push "litloop/backend/push/model"
 	queries "litloop/backend/queries/model"
 	suggestions "litloop/backend/suggestions/model"
@@ -64,6 +65,7 @@ type CommentVideo = comments.CommentVideo
 type CommentAudio = comments.CommentAudio
 type CommentTrack = comments.CommentTrack
 type Post = posts.Post
+type Project = projects.Project
 type PostLike = posts.PostLike
 type PostDislike = posts.PostDislike
 type PostImpression = posts.PostImpression
@@ -166,6 +168,7 @@ func All() []any {
 		&CommentAudio{},
 		&CommentTrack{},
 		&Post{},
+		&Project{},
 		&PostLike{},
 		&PostDislike{},
 		&PostImpression{},

@@ -21,6 +21,7 @@ import (
 	"litloop/backend/photos"
 	"litloop/backend/playlists"
 	"litloop/backend/posts"
+	"litloop/backend/projects"
 	"litloop/backend/push"
 	queries "litloop/backend/queries"
 	"litloop/backend/todos"
@@ -224,6 +225,7 @@ func New(db *gorm.DB, appConfig config.Config) *httpapi.Server {
 	playlists.Register(server)
 	push.Register(server)
 	posts.Register(server)
+	projects.Register(server)
 	queries.Register(server)
 	todos.Register(server)
 	tracks.Register(server)
