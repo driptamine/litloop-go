@@ -30,7 +30,7 @@ func (handler *Handler) UnreadMessages(userID int64) int64 {
 		Joins("JOIN chats_chat_participants ON chats_chat_participants.chat_id = chats_chat.id").
 		Where("chats_chat_participants.user_id = ? AND chats_chat.is_saved_messages = ?", userID, false)
 	var count int64
-	Check(handler.DB.Model(&models.Message{}).
+	Check(handler.visibleMessages(userID).Model(&models.Message{}).
 		Where("chat_id IN (?) AND (user_id <> ? OR user_id IS NULL) AND is_read = ?", chats, userID, false).
 		Count(&count).Error)
 	return count
@@ -62,7 +62,7 @@ func (handler *Handler) SaveMessage(chat int64, user models.User, body map[strin
 	}
 	var replyToID *int64
 	if body["reply_to"] != nil {
-		parent := Get[models.Message](handler.DB, Num(body["reply_to"]))
+		parent := Get[models.Message](handler.visibleMessages(user.ID), Num(body["reply_to"]))
 		if parent.ChatID == nil || *parent.ChatID != chat {
 			Fail(400, "reply_to must belong to this chat")
 		}
@@ -88,16 +88,17 @@ func (handler *Handler) SaveMessage(chat int64, user models.User, body map[strin
 	message := handler.MessageJSON(chatMessage)
 	chatRecord := Get[models.Chat](handler.DB, chat)
 	go push.New(handler.Server).SendDirectMessage(chatRecord, user, recipients, text, voiceID, attachments)
+	handler.notifyAndroidMessage(chatRecord, user, chatMessage, recipients, voiceID)
 	handler.Hub.Broadcast(fmt.Sprint(chat), map[string]any{"type": "new_message", "message": message})
 	for _, recipient := range recipients {
 		handler.Hub.Broadcast("user:"+fmt.Sprint(recipient.UserID), map[string]any{
-			"type":	"new_message", "chat_id": chat, "chat_user_id": user.ID, "message_id": chatMessage.ID,
-			"sender":	user.Username, "preview": Truncate(text, 50), "text": Truncate(text, 50),
-			"created_at":	chatMessage.CreatedAt, "unread_count": handler.UnreadMessages(recipient.UserID), "message": message,
+			"type": "new_message", "chat_id": chat, "chat_user_id": user.ID, "message_id": chatMessage.ID,
+			"sender": user.Username, "preview": Truncate(text, 50), "text": Truncate(text, 50),
+			"created_at": chatMessage.CreatedAt, "unread_count": handler.UnreadMessages(recipient.UserID), "message": message,
 		})
 	}
 	handler.Hub.Broadcast("user:"+fmt.Sprint(user.ID), map[string]any{
-		"type":	"chat_updated", "chat_id": chat, "message": message,
+		"type": "chat_updated", "chat_id": chat, "message": message,
 	})
 	return chatMessage
 }

@@ -76,6 +76,7 @@ type PostTrack = posts.PostTrack
 type PostPlaylist = posts.PostPlaylist
 type PostComment = posts.PostComment
 type Chat = chats.Chat
+type MessageHidden = chats.MessageHidden
 type Message = chats.Message
 type MessageVideo = chats.MessageVideo
 type MessagePhoto = chats.MessagePhoto
@@ -180,6 +181,7 @@ func All() []any {
 		&PostComment{},
 		&Chat{},
 		&Message{},
+		&MessageHidden{},
 		&MessageVideo{},
 		&MessagePhoto{},
 		&MessageTrack{},

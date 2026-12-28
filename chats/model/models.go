@@ -24,6 +24,8 @@ type Chat struct {
 func (Chat) TableName() string { return "chats_chat" }
 
 type Message struct {
+	EditedAt    *time.Time  `json:"edited_at,omitempty" gorm:"column:edited_at"`
+	DeletedAt   *time.Time  `json:"-" gorm:"column:deleted_at;index"`
 	ID          int64       `json:"id" gorm:"column:id;primaryKey;autoIncrement"`
 	ChatID      *int64      `json:"chat_id" gorm:"column:chat_id;index"`
 	UserID      *int64      `json:"user_id" gorm:"column:user_id;index"`
@@ -37,6 +39,16 @@ type Message struct {
 }
 
 func (Message) TableName() string { return "chats_message" }
+
+// MessageHidden persists deletion for one account across all of its devices.
+type MessageHidden struct {
+	MessageID int64       `gorm:"column:message_id;primaryKey;autoIncrement:false"`
+	UserID    int64       `gorm:"column:user_id;primaryKey;autoIncrement:false;index"`
+	Message   *Message    `gorm:"foreignKey:MessageID;constraint:OnDelete:CASCADE"`
+	User      *users.User `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+}
+
+func (MessageHidden) TableName() string { return "chats_message_hidden" }
 
 type MessageVideo struct {
 	ID           int64         `json:"id" gorm:"column:id;primaryKey;autoIncrement"`

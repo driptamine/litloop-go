@@ -25,24 +25,24 @@ func messageAttachments(message models.Message) []any {
 // message. Without it, opening a conversation runs hundreds of sequential
 // queries and the request outlives the client's timeout.
 type messageBundle struct {
-	users	map[int64]models.User
-	voices	map[int64]models.VoiceMessage
-	replied	map[int64]models.Message
-	owned	map[r2Ownership]bool
+	users   map[int64]models.User
+	voices  map[int64]models.VoiceMessage
+	replied map[int64]models.Message
+	owned   map[r2Ownership]bool
 }
 
 type r2Ownership struct {
-	userID	int64
-	kind	string
-	key	string
+	userID int64
+	kind   string
+	key    string
 }
 
 func (handler *Handler) loadMessageBundle(msgs []models.Message) *messageBundle {
 	bundle := &messageBundle{
-		users:	map[int64]models.User{},
-		voices:	map[int64]models.VoiceMessage{},
-		replied:	map[int64]models.Message{},
-		owned:	map[r2Ownership]bool{},
+		users:   map[int64]models.User{},
+		voices:  map[int64]models.VoiceMessage{},
+		replied: map[int64]models.Message{},
+		owned:   map[r2Ownership]bool{},
 	}
 	if len(msgs) == 0 {
 		return bundle
@@ -64,7 +64,7 @@ func (handler *Handler) loadMessageBundle(msgs []models.Message) *messageBundle 
 		}
 	}
 	if len(replyIDs) > 0 {
-		for _, parent := range All[models.Message](handler.DB.Where("id IN ?", replyIDs)) {
+		for _, parent := range All[models.Message](handler.DB.Where("id IN ? AND deleted_at IS NULL", replyIDs)) {
 			bundle.replied[parent.ID] = parent
 			if parent.UserID != nil && !seenUsers[*parent.UserID] {
 				seenUsers[*parent.UserID] = true
@@ -148,8 +148,8 @@ func (handler *Handler) loadR2Ownership(msgs []models.Message) map[r2Ownership]b
 		return owned
 	}
 	type ownerRow struct {
-		UserID	*int64
-		R2Key	string
+		UserID *int64
+		R2Key  string
 	}
 	lookup := func(model any, kind string) {
 		keys := make([]string, 0, len(keysByKind[kind]))
@@ -215,7 +215,10 @@ func (handler *Handler) messageJSONWith(message models.Message, bundle *messageB
 				}
 			}
 			out["reply_to_message"] = quote
+		} else {
+			out["reply_to_message"] = map[string]any{"id": *message.ReplyTo, "text": "Deleted message"}
 		}
+
 	}
 	return out
 }
@@ -236,11 +239,11 @@ func (handler *Handler) messagesJSON(msgs []models.Message) []any {
 // chatPreload carries everything ChatJSON needs for one conversation so the
 // chat list can fetch shared data for all conversations up front.
 type chatPreload struct {
-	participants	[]models.User
-	unread		int64
-	last		*models.Message
-	detail		[]models.Message
-	bundle		*messageBundle
+	participants []models.User
+	unread       int64
+	last         *models.Message
+	detail       []models.Message
+	bundle       *messageBundle
 }
 
 func (handler *Handler) loadChatPreload(chats []models.Chat, viewer int64, detail bool) map[int64]*chatPreload {
@@ -273,16 +276,16 @@ func (handler *Handler) loadChatPreload(chats []models.Chat, viewer int64, detai
 		}
 	}
 	type unreadRow struct {
-		ChatID	int64
-		N	int64
+		ChatID int64
+		N      int64
 	}
 	var unreadRows []unreadRow
-	Check(handler.DB.Model(&models.Message{}).Select("chat_id, COUNT(*) AS n").
+	Check(handler.visibleMessages(viewer).Model(&models.Message{}).Select("chat_id, COUNT(*) AS n").
 		Where("chat_id IN (?) AND (user_id <> ? OR user_id IS NULL) AND is_read = ?", ids, viewer, false).
 		Group("chat_id").Scan(&unreadRows).Error)
 	var lasts []models.Message
 	Check(handler.DB.Where("id IN (?)",
-		handler.DB.Model(&models.Message{}).Select("MAX(id)").Where("chat_id IN (?)", ids).Group("chat_id"),
+		handler.visibleMessages(viewer).Model(&models.Message{}).Select("MAX(id)").Where("chat_id IN (?)", ids).Group("chat_id"),
 	).Find(&lasts).Error)
 	lastByChat := map[int64]*models.Message{}
 	bundleMsgs := make([]models.Message, 0, len(lasts))
@@ -296,12 +299,13 @@ func (handler *Handler) loadChatPreload(chats []models.Chat, viewer int64, detai
 	detailByChat := map[int64][]models.Message{}
 	if detail {
 		for _, comment := range chats {
-			msgs := All[models.Message](handler.DB.Where("chat_id = ?", comment.ID).Order("id DESC").Limit(200))
+			msgs := All[models.Message](handler.visibleMessages(viewer).Where("chat_id = ?", comment.ID).Order("id DESC").Limit(200))
 			detailByChat[comment.ID] = msgs
 			bundleMsgs = append(bundleMsgs, msgs...)
 		}
 	}
 	bundle := handler.loadMessageBundle(bundleMsgs)
+	handler.hideDeletedQuotes(bundle, viewer)
 	for _, comment := range chats {
 		pre := out[comment.ID]
 		for _, id := range participantsByChat[comment.ID] {

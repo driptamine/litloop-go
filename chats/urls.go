@@ -6,6 +6,8 @@ import (
 )
 
 func Register(server *Server) {
+	actions := New(server)
+	server.Route("PATCH,DELETE", "/chats/{id:[0-9]+}/messages/{message:[0-9]+}", true, actions.MessageAction)
 	server.Route("PUT,DELETE", "/chats/calls/push-device", true, server.CallPushDevice)
 	server.Route("GET", "/chats", true, server.ChatList)
 	server.Route("GET", "/chats/me", true, server.ChatList)

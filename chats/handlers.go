@@ -33,12 +33,12 @@ func (handler *Handler) MessagesAfter(req *Request) any {
 		after = Num(value)
 	}
 	const pageSize = 200
-	rows := All[models.Message](handler.DB.Where("chat_id = ? AND id > ?", chat.ID, after).Order("id ASC").Limit(pageSize + 1))
+	rows := All[models.Message](handler.visibleMessages(req.User.ID).Where("chat_id = ? AND id > ?", chat.ID, after).Order("id ASC").Limit(pageSize + 1))
 	hasMore := len(rows) > pageSize
 	if hasMore {
 		rows = rows[:pageSize]
 	}
-	return map[string]any{"messages": handler.messagesJSON(rows), "has_more": hasMore}
+	return map[string]any{"messages": handler.messagesJSONFor(rows, req.User.ID), "has_more": hasMore}
 }
 func (handler *Handler) DirectChat(req *Request) any {
 	saved := strings.HasSuffix(req.R.URL.Path, "/saved")
@@ -129,7 +129,7 @@ func (handler *Handler) ChatAction(req *Request) any {
 		return map[string]any{"status": "deleted", "id": chat.ID}
 	}
 	var messages []models.Message
-	Check(handler.DB.Model(&messages).Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).
+	Check(handler.visibleMessages(req.User.ID).Model(&messages).Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).
 		Where("chat_id = ? AND (user_id <> ? OR user_id IS NULL) AND is_read = ?", chat.ID, req.User.ID, false).
 		Update("is_read", true).Error)
 	if len(messages) > 0 {
@@ -140,8 +140,9 @@ func (handler *Handler) ChatAction(req *Request) any {
 		handler.Hub.Broadcast(fmt.Sprint(chat.ID), map[string]any{"type": "read_receipt", "read_by": req.User.ID, "message_ids": ids})
 	}
 	handler.Hub.Broadcast("user:"+fmt.Sprint(req.User.ID), map[string]any{
-		"type":	"unread_update", "chat_id": chat.ID, "unread_count": handler.UnreadMessages(req.User.ID),
+		"type": "unread_update", "chat_id": chat.ID, "unread_count": handler.UnreadMessages(req.User.ID), "chat_unread_count": 0,
 	})
+	handler.broadcastMessageEvent(chat.ID, map[string]any{"type": "messages_read", "chat_id": chat.ID, "read_by": req.User.ID, "message_ids": messagesIDs(messages)})
 	return map[string]any{"status": "success", "chat_id": chat.ID}
 }
 func (handler *Handler) SendMessage(req *Request) any {
