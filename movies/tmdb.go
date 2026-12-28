@@ -3,6 +3,8 @@ package movies
 import (
 	. "litloop/backend/internal/httpapi"
 	"litloop/backend/internal/models"
+	"net/url"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -12,7 +14,14 @@ func (handler *Handler) MovieFeed(req *Request) any {
 		Fail(503, "TMDB_API_KEY is not configured")
 	}
 	page, _ := Pagination(req, 20, "page_size")
-	data := handler.FetchJSON(req, "GET", "https://api.themoviedb.org/3/movie/popular?api_key="+handler.Config.TMDBKey+"&page="+Str(page), nil, nil).(map[string]any)
+	endpoint := "https://api.themoviedb.org/3/movie/popular"
+	query := url.Values{"api_key": {handler.Config.TMDBKey}, "page": {Str(page)}}
+	if term := strings.TrimSpace(req.R.URL.Query().Get("query")); term != "" {
+		endpoint = "https://api.themoviedb.org/3/search/movie"
+		query.Set("query", term)
+		query.Set("include_adult", "false")
+	}
+	data := handler.FetchJSON(req, "GET", endpoint+"?"+query.Encode(), nil, nil).(map[string]any)
 	list, ok := data["results"].([]any)
 	if !ok {
 		Fail(502, "Invalid TMDB response")

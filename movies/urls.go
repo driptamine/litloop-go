@@ -9,6 +9,7 @@ func Register(server *Server) {
 	server.Route("GET", "/movies/feed", false, server.Movies)
 	server.Route("GET", "/movies/imdbmovies/list", false, server.Movies)
 	server.Route("GET", "/movies/imdbmovies/{imdb}", false, server.Movies)
+	server.Route("GET", "/movies/{id:[0-9]+}/details", false, New(server).MovieDetails)
 	server.Route("GET", "/movies/{id:[0-9]+}", false, server.Movies)
 	server.Route("POST", "/movies/add", true, server.MovieAdd)
 	server.Route("POST", "/movies/impressions/batch", true, server.Impressions)
