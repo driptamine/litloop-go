@@ -47,7 +47,10 @@ func Migrate(db *gorm.DB) error {
 			return err
 		}
 		if djangoSchema {
-			return db.Transaction(migrateDjangoSchema)
+			if err := db.Transaction(migrateDjangoSchema); err != nil {
+				return err
+			}
+			return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_project_fork_alias ON projects_project (fork_of_id, fork_slug)").Error
 		}
 	}
 	return db.AutoMigrate(models.All()...)
@@ -60,8 +63,8 @@ func migrateDjangoSchema(tx *gorm.DB) error {
 		return err
 	}
 	var columns []struct {
-		TableName	string
-		ColumnName	string
+		TableName  string
+		ColumnName string
 	}
 	if err := tx.Raw(`SELECT table_name, column_name FROM information_schema.columns
 		WHERE table_schema = current_schema()`).Scan(&columns).Error; err != nil {
